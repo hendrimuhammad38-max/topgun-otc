@@ -115,8 +115,114 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css'">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
+  <!-- LATAR ANIMASI (global, semua halaman). Hanya memakai transform/opacity agar ringan di ponsel. -->
+  <style>
+    #liveBg { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; contain: strict; transition: opacity .8s ease; }
+    /* Tiga tampilan utama dibuat transparan & di atas latar, agar animasi terlihat di belakang kartu */
+    #viewAuth, #viewPeserta, #viewPanel { position: relative; z-index: 1; background: transparent; }
+    .panel-main { background: transparent; }
+
+    /* 1. Aurora: kabut warna yang bergerak pelan */
+    .lb-aurora { position: absolute; inset: -25%; will-change: transform;
+      background:
+        radial-gradient(38% 34% at 18% 24%, rgba(91,141,184,.34), transparent 70%),
+        radial-gradient(34% 38% at 82% 18%, rgba(245,166,35,.22), transparent 70%),
+        radial-gradient(44% 40% at 62% 86%, rgba(30,58,95,.26), transparent 70%);
+      animation: lbAurora 28s ease-in-out infinite alternate; }
+    .lb-aurora.two { opacity: .7; animation-duration: 41s; animation-direction: alternate-reverse;
+      background:
+        radial-gradient(30% 34% at 78% 70%, rgba(245,166,35,.20), transparent 70%),
+        radial-gradient(36% 30% at 12% 80%, rgba(91,141,184,.24), transparent 70%); }
+    @keyframes lbAurora {
+      0%   { transform: translate3d(-4%, -3%, 0) rotate(0deg) scale(1); }
+      50%  { transform: translate3d(5%, 3%, 0) rotate(6deg) scale(1.09); }
+      100% { transform: translate3d(-2%, 5%, 0) rotate(-5deg) scale(1.03); } }
+
+    /* 2. Titik-titik bergeser seperti peta teknik, memudar ke tepi */
+    .lb-gridwrap { position: absolute; inset: 0;
+      -webkit-mask-image: radial-gradient(ellipse 75% 65% at 50% 42%, #000 0%, transparent 78%);
+              mask-image: radial-gradient(ellipse 75% 65% at 50% 42%, #000 0%, transparent 78%); }
+    .lb-grid { position: absolute; inset: -64px; will-change: transform; opacity: .9;
+      background-image: radial-gradient(circle, rgba(30,58,95,.20) 1.4px, transparent 1.8px);
+      background-size: 32px 32px; animation: lbGrid 26s linear infinite; }
+    @keyframes lbGrid { to { transform: translate3d(32px, 32px, 0); } }
+
+    /* 3. Berkas cahaya menyapu layar, jeda panjang agar tidak mengganggu */
+    .lb-beam { position: absolute; top: -20%; bottom: -20%; left: 0; width: 34%; will-change: transform;
+      background: linear-gradient(100deg, transparent 0%, rgba(255,255,255,.34) 50%, transparent 100%);
+      transform: translate3d(-140%, 0, 0) skewX(-14deg); animation: lbBeam 17s ease-in-out infinite; }
+    @keyframes lbBeam { 0%, 38% { transform: translate3d(-140%, 0, 0) skewX(-14deg); }
+                        100%   { transform: translate3d(420%, 0, 0) skewX(-14deg); } }
+
+    /* 4. Percikan / debu tambang yang naik pelan (dibuat oleh script di bawah) */
+    .lb-p { position: absolute; bottom: -24px; left: var(--x); width: var(--s); height: var(--s); border-radius: 50%;
+      background: var(--c); box-shadow: 0 0 calc(var(--s) * 2.2) var(--c); opacity: 0; will-change: transform, opacity;
+      animation: lbRise var(--d) linear infinite; animation-delay: var(--dl); }
+    @keyframes lbRise {
+      0%   { transform: translate3d(0, 0, 0); opacity: 0; }
+      12%  { opacity: var(--o); }
+      50%  { transform: translate3d(var(--sw), -58vh, 0); }
+      88%  { opacity: var(--o); }
+      100% { transform: translate3d(calc(var(--sw) * -1), -112vh, 0); opacity: 0; } }
+
+    /* Tema gelap */
+    [data-theme="dark"] .lb-aurora { opacity: .55; }
+    [data-theme="dark"] .lb-grid { background-image: radial-gradient(circle, rgba(160,190,230,.14) 1.4px, transparent 1.8px); }
+    [data-theme="dark"] .lb-beam { background: linear-gradient(100deg, transparent 0%, rgba(160,190,230,.10) 50%, transparent 100%); }
+
+    /* Saat ujian berlangsung, latar diredam agar tidak mengganggu konsentrasi */
+    body:has(#p-ujian.active) #liveBg { opacity: .3; }
+
+    /* Tab tidak terlihat / hemat daya: animasi dijeda oleh script */
+    #liveBg.lb-off * { animation-play-state: paused !important; }
+
+    /* Pengguna yang memilih "kurangi gerakan": latar diam, tanpa percikan & berkas cahaya */
+    @media (prefers-reduced-motion: reduce) {
+      #liveBg * { animation: none !important; }
+      .lb-p, .lb-beam { display: none; }
+    }
+  </style>
 </head>
 <body>
+<div id="liveBg" aria-hidden="true">
+  <div class="lb-aurora"></div><div class="lb-aurora two"></div>
+  <div class="lb-gridwrap"><div class="lb-grid"></div></div>
+  <div class="lb-beam"></div>
+</div>
+<script>
+(function () {
+  var host = document.getElementById('liveBg');
+  if (!host) return;
+  try {
+    // Jumlah percikan disesuaikan dengan kemampuan perangkat (ratusan peserta memakai ponsel beragam).
+    var kecil = window.matchMedia && matchMedia('(max-width: 767.98px)').matches;
+    var lemah = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2) ||
+                (navigator.deviceMemory && navigator.deviceMemory <= 2);
+    var n = lemah ? 5 : (kecil ? 9 : 18);
+    var warna = ['rgba(245,166,35,.95)', 'rgba(245,166,35,.95)', 'rgba(91,141,184,.9)', 'rgba(30,58,95,.75)'];
+    var f = document.createDocumentFragment();
+    for (var i = 0; i < n; i++) {
+      var p = document.createElement('i');
+      p.className = 'lb-p';
+      var st = p.style;
+      st.setProperty('--x',  (4 + Math.random() * 92).toFixed(1) + '%');
+      st.setProperty('--s',  (3 + Math.random() * 5).toFixed(1) + 'px');
+      st.setProperty('--c',  warna[i % warna.length]);
+      st.setProperty('--o',  (0.35 + Math.random() * 0.4).toFixed(2));
+      st.setProperty('--d',  (16 + Math.random() * 18).toFixed(1) + 's');
+      st.setProperty('--dl', (-Math.random() * 30).toFixed(1) + 's');     // negatif: langsung tersebar saat dibuka
+      st.setProperty('--sw', ((Math.random() * 90) - 45).toFixed(0) + 'px');
+      f.appendChild(p);
+    }
+    host.appendChild(f);
+  } catch (e) { /* latar hanyalah hiasan; kegagalan tidak boleh mengganggu aplikasi */ }
+
+  // Hemat baterai: jeda animasi saat tab/aplikasi tidak sedang dilihat
+  document.addEventListener('visibilitychange', function () {
+    host.classList.toggle('lb-off', document.hidden);
+  });
+})();
+</script>
 
 <!-- Loading awal -->
 <div id="loadingOverlay" class="loading-overlay" role="status" aria-live="polite">
